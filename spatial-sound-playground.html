@@ -1,0 +1,1377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Spatial Sound Playground</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #0b0b10; color: #eee; font-family: system-ui, sans-serif; overflow: hidden; }
+  #app { position: relative; width: 100vw; height: 100vh; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas.dragging { cursor: grabbing; }
+  .hud { position: absolute; left: 16px; top: 14px; pointer-events: none; }
+  .hud h1 { font-size: 15px; font-weight: 600; margin: 0 0 6px; letter-spacing: .5px; }
+  .hud .coord { font-variant-numeric: tabular-nums; font-size: 13px; opacity: .85; line-height: 1.6; }
+  .panel { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button, label.file { background: #1b1b26; color: #eee; border: 1px solid #33334a; border-radius: 8px; padding: 8px 12px; font-size: 13px; cursor: pointer; }
+  button:hover, label.file:hover { background: #24243a; }
+  select { background: #1b1b26; color: #eee; border: 1px solid #33334a; border-radius: 8px; padding: 7px 8px; font-size: 12px; }
+  button.on { background: #4a2a6a; border-color: #8c5bd6; }
+  input[type=file] { display: none; }
+  input[type=range] { width: 110px; accent-color: #8c5bd6; }
+  input[type=range].long { width: 260px; }
+  input[type=number] { width: 76px; background: #1b1b26; color: #eee; border: 1px solid #33334a; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+  input[type=number]:focus { outline: 1px solid #8c5bd6; }
+  input[type=text] { width: 110px; background: #1b1b26; color: #eee; border: 1px solid #33334a; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+  .rate { font-size: 12px; opacity: .8; display: flex; align-items: center; gap: 6px; }
+  .rate .val { font-variant-numeric: tabular-nums; min-width: 42px; }
+  .hint { position: absolute; right: 16px; top: 14px; font-size: 12px; opacity: .6; text-align: right; line-height: 1.7; pointer-events: none; }
+  #toast { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); background: #1b1b26; border: 1px solid #33334a; color: #eee; padding: 6px 12px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #toast.limit { border-color: #ff6b6b; color: #ff6b6b; }
+  kbd { background: #1b1b26; border: 1px solid #33334a; border-radius: 4px; padding: 0 5px; font-family: inherit; font-size: 11px; }
+  .tabs { display: flex; gap: 4px; }
+  .tab { padding: 6px 10px; font-size: 12px; border-radius: 8px; background: #1b1b26; color: #eee; border: 1px solid #33334a; cursor: pointer; }
+  .tab.on { background: #4a2a6a; }
+  .tab.add { opacity: .8; }
+  button.pct { padding: 6px 12px; font-weight: 700; }
+  button.pct.mul { color: #6bff9e; border-color: #2f6b4c; }
+  button.pct.div { color: #ff9f5a; border-color: #6b4c2f; }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="c"></canvas>
+  <div id="toast"></div>
+  <div class="hud">
+    <h1>SPATIAL SOUND PLAYGROUND</h1>
+    <div class="coord" id="coord"></div>
+    <div class="coord" id="headCoord" style="opacity:.6;margin-top:4px">you: X 0.00 · Y 0.00 · Z 0.00 · yaw 0° · pitch 0°</div>
+  </div>
+  <div class="panel">
+    <button id="play">▶ Demo sound</button>
+    <label class="file">Load your own audio<input type="file" id="file" accept="audio/*"></label>
+    <button id="orbit" class="on">Orbit</button>
+    <button id="boids">Boids</button>
+    <button id="noise">Noise</button>
+    <label class="rate"><input type="checkbox" id="fxReverb"> reverb</label>
+    <label class="rate"><input type="checkbox" id="fxDelay"> delay</label>
+    <div class="tabs" id="tabs"></div>
+    <select id="sound"></select>
+    <button id="sameSound">same sound</button>
+    <span class="rate" id="stepv" style="opacity:.7">step ±0.01</span>
+    <label class="rate">rate <input type="number" id="rate" min="0" max="10" step="any" value="0.26">s</label>
+    <label class="rate">hz <input type="number" id="hz" min="0.1" max="2500" step="0.01" value="3.8462"></label>
+    <label class="rate">vol <input type="number" id="vol" min="0" max="2" step="0.01" value="0.6"></label>
+    <label class="rate">% <input type="number" id="pct" min="1" max="10000" step="1" value="150"></label>
+    <button id="pctAdd" class="pct mul" title="add to all rates">+</button>
+    <button id="pctSub" class="pct div" title="subtract from all rates">−</button>
+    <input type="text" id="presetName" placeholder="preset name">
+    <button id="presetSave">Save preset</button>
+    <select id="presetSel"></select>
+    <button id="presetAdd">Add to map</button>
+    <button id="presetClear">Clear map</button>
+    <label class="file">Song JSON<input type="file" id="songFile" accept=".json,application/json"></label>
+    <button id="songPlay">▶ Song</button>
+  </div>
+  <div class="hint">
+    drag: move sound in 3D · Shift+drag: rotate POV · wheel: sound distance · Shift+wheel: zoom<br>
+    <kbd>Tab</kbd>/<kbd>Shift+Tab</kbd> switch orbiter · <kbd>Shift</kbd>+<kbd>1</kbd>..<kbd>8</kbd> select orbiter · <kbd>Shift</kbd>+<kbd>+</kbd>/<kbd>−</kbd> increment · <kbd>G</kbd>+<kbd>=</kbd>/<kbd>−</kbd> ghost decay<br>
+    sound: <kbd>A</kbd><kbd>D</kbd> X · <kbd>W</kbd><kbd>S</kbd> Y · <kbd>Q</kbd><kbd>E</kbd> Z<br>
+    head: <kbd>←</kbd><kbd>→</kbd><kbd>↑</kbd><kbd>↓</kbd> rotate · <kbd>I</kbd><kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> move · <kbd>U</kbd><kbd>O</kbd> up/down · <kbd>R</kbd> reset<br>
+    headphones strongly recommended 🎧
+  </div>
+</div>
+<script src="engine.js"></script>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const coordEl = document.getElementById('coord');
+const headCoordEl = document.getElementById('headCoord');
+let W = 0, H = 0, DPR = 1;
+
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  W = canvas.clientWidth;
+  H = canvas.clientHeight;
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- small vector helpers ---------- */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const len = a => Math.hypot(a[0], a[1], a[2]);
+const norm = a => { const l = len(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+/* ---------- tiny 3D projection (chase camera behind the listener) ---------- */
+let eye = [0, 0, 0];
+let camFwd = [0, 0, -1];
+let camRight = [1, 0, 0];
+let camUp = [0, 1, 0];
+let camDist = 4.2;
+const FOCAL = 1.05;
+
+function updateCamera() {
+  const { f } = listenerBasis();
+  const dist = camDist;
+  const height = camDist * 0.29;
+  eye = [
+    head.pos[0] - f[0] * dist,
+    Math.max(floorY + 0.3, head.pos[1] - f[1] * dist + height),
+    head.pos[2] - f[2] * dist,
+  ];
+  const target = [
+    head.pos[0] + f[0] * 1.5,
+    head.pos[1] + f[1] * 1.5 + 0.3,
+    head.pos[2] + f[2] * 1.5,
+  ];
+  camFwd = norm(sub(target, eye));
+  camRight = norm(cross(camFwd, [0, 1, 0]));
+  camUp = cross(camRight, camFwd);
+}
+
+function project(p) {
+  const d = sub(p, eye);
+  const cz = dot(d, camFwd);
+  if (cz < 0.15) return null;
+  const f = H * FOCAL;
+  return [W / 2 + (dot(d, camRight) / cz) * f, H / 2 - (dot(d, camUp) / cz) * f, cz];
+}
+
+/* ---------- state ---------- */
+function sphToPos(az, el, r) {
+  const ce = Math.cos(el);
+  return [r * ce * Math.sin(az), r * Math.sin(el), r * ce * Math.cos(az)];
+}
+function posSph(p) {
+  const r = len(p) || 0.001;
+  return { az: Math.atan2(p[0], p[2]), el: Math.asin(clamp(p[1] / r, -1, 1)), r };
+}
+
+const head = { pos: [0, 0, 0], yaw: 0, pitch: 0 };
+const floorY = -1.6;
+
+const COLORS = ['#b47aff', '#4fd8e8', '#ff6b8b', '#ffd166', '#6bff9e', '#ff9f5a', '#8fa6ff', '#e6e6ff'];
+const MAX_SOURCES = 8;
+const MIN_RATE = 0.0004; // scheduler runs on the audio clock; below this it just floods for no audible gain
+function mkSource(i, az, el, r) {
+  return {
+    pos: sphToPos(az, el, r), vel: [0, 0, 0],
+    panner: null, gain: null,
+    color: COLORS[i % COLORS.length], label: 'sound ' + (i + 1),
+    soundIndex: 0, rate: 0.26, vol: 0.6, orbR: 1.7, orbH: 0.8, pulseAt: -1e9,
+  };
+}
+const sources = [mkSource(0, 0.6, 0.25, 1.6), mkSource(1, -2.5, -0.15, 1.6)];
+let active = 0;
+
+/* zones: spheres on the map, each holding a preset */
+const ZONE_R = 5;
+const zones = [];
+let zoneIndex = 0;
+let zoneCenter = [0, 0, 0];
+
+function clampSource(s) {
+  const rel = sub(s.pos, zoneCenter);
+  const r = len(rel);
+  if (r > 4.5) s.pos = add(zoneCenter, mul(rel, 4.5 / r));
+  s.pos[1] = clamp(s.pos[1], -1.2, 2.6);
+  const d = sub(s.pos, head.pos);
+  const dl = len(d);
+  if (dl < 0.02) {
+    s.pos = dl < 0.0001 ? add(head.pos, [0.02, 0, 0]) : add(head.pos, mul(d, 0.02 / dl));
+  }
+}
+
+function listenerBasis() {
+  const cy = Math.cos(head.yaw), sy = Math.sin(head.yaw);
+  const cp = Math.cos(head.pitch), sp = Math.sin(head.pitch);
+  const f = [-sy * cp, sp, -cy * cp];   // forward
+  const r = [cy, 0, -sy];               // right
+  const u = cross(r, f);                // up
+  return { f, r, u };
+}
+
+/* ---------- Web Audio (HRTF binaural) ---------- */
+let actx = null, master = null;
+let fxReverb = null, fxReverbWet = null, fxDelay = null, fxDelayFb = null, fxDelayWet = null;
+const fx = { reverb: false, volume: true, delay: false };
+let fileSrc = null;
+
+function ensureAudio() {
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  master = actx.createGain();
+  master.gain.value = 1;
+  master.connect(actx.destination);
+
+  // zoom-driven effects
+  fxReverb = actx.createConvolver();
+  fxReverb.buffer = makeImpulse(2.5, 2.5);
+  fxReverbWet = actx.createGain();
+  fxReverbWet.gain.value = 0;
+  master.connect(fxReverb);
+  fxReverb.connect(fxReverbWet);
+  fxReverbWet.connect(actx.destination);
+
+  fxDelay = actx.createDelay(2);
+  fxDelay.delayTime.value = 0.35;
+  fxDelayFb = actx.createGain();
+  fxDelayFb.gain.value = 0.35;
+  fxDelayWet = actx.createGain();
+  fxDelayWet.gain.value = 0;
+  master.connect(fxDelay);
+  fxDelay.connect(fxDelayFb);
+  fxDelayFb.connect(fxDelay);
+  fxDelay.connect(fxDelayWet);
+  fxDelayWet.connect(actx.destination);
+
+  sources.forEach(s => createSourceNode(s));
+  updatePanners(true);
+  updateListener(true);
+  applyZoomFX();
+}
+
+function createSourceNode(s) {
+  const pn = actx.createPanner();
+  pn.panningModel = 'HRTF';
+  pn.distanceModel = 'inverse';
+  pn.refDistance = 1;
+  pn.rolloffFactor = 0.7;
+  pn.maxDistance = 20;
+  const gn = actx.createGain();
+  gn.gain.value = s.vol;
+  pn.connect(gn);
+  gn.connect(master);
+  s.panner = pn;
+  s.gain = gn;
+}
+
+function makeImpulse(seconds, decay) {
+  const rate = actx.sampleRate;
+  const length = Math.floor(rate * seconds);
+  const buf = actx.createBuffer(2, length, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buf.getChannelData(ch);
+    for (let i = 0; i < length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, decay);
+    }
+  }
+  return buf;
+}
+
+function zoomFactor() {
+  const z = clamp(Math.log(camDist / 0.5) / Math.log(100), 0, 1);
+  return Math.pow(144, z); // 1x zoomed in -> 144x at max zoom out
+}
+
+function applyZoomFX() {
+  if (!actx) return;
+  const z = clamp(Math.log(camDist / 0.5) / Math.log(100), 0, 1); // 0 = zoomed in, 1 = zoomed out
+  const t = actx.currentTime;
+  if (fxReverbWet) fxReverbWet.gain.setTargetAtTime(fx.reverb ? z * 0.9 : 0, t, 0.05);
+  if (fxDelayWet) fxDelayWet.gain.setTargetAtTime(fx.delay ? z * 0.7 : 0, t, 0.05);
+  if (fxDelay) fxDelay.delayTime.setTargetAtTime(0.15 + z * 0.5, t, 0.05);
+  if (master) master.gain.setTargetAtTime(fx.volume ? 1 + (1 - z) * 1.5 : 1, t, 0.05);
+}
+
+function updatePanners(immediate) {
+  if (!actx) return;
+  const t = actx.currentTime;
+  sources.forEach(s => {
+    const p = s.pos;
+    const pn = s.panner;
+    if (pn.positionX) {
+      if (immediate) {
+        pn.positionX.value = p[0]; pn.positionY.value = p[1]; pn.positionZ.value = p[2];
+      } else {
+        pn.positionX.setTargetAtTime(p[0], t, 0.03);
+        pn.positionY.setTargetAtTime(p[1], t, 0.03);
+        pn.positionZ.setTargetAtTime(p[2], t, 0.03);
+      }
+    } else {
+      pn.setPosition(p[0], p[1], p[2]);
+    }
+  });
+}
+
+function updateListener(immediate) {
+  if (!actx) return;
+  const L = actx.listener;
+  const t = actx.currentTime;
+  const { f, u } = listenerBasis();
+  if (L.positionX) {
+    const set = (param, v) => immediate ? (param.value = v) : param.setTargetAtTime(v, t, 0.03);
+    set(L.positionX, head.pos[0]); set(L.positionY, head.pos[1]); set(L.positionZ, head.pos[2]);
+    set(L.forwardX, f[0]); set(L.forwardY, f[1]); set(L.forwardZ, f[2]);
+    set(L.upX, u[0]); set(L.upY, u[1]); set(L.upZ, u[2]);
+  } else {
+    L.setPosition(head.pos[0], head.pos[1], head.pos[2]);
+    L.setOrientation(f[0], f[1], f[2], u[0], u[1], u[2]);
+  }
+}
+
+/* demo: one repeating tone per orbiter, sound + repeat rate set by the panel */
+const SOUNDS = [
+  { label: 'Sub 55', voice: 'sine', freq: 55 },
+  { label: 'Square 55', voice: 'square', freq: 55 },
+  { label: 'Square 110', voice: 'square', freq: 110 },
+  { label: 'Saw 165', voice: 'sawtooth', freq: 165 },
+  { label: 'Triangle 165', voice: 'triangle', freq: 165 },
+  { label: 'Pluck 165', voice: 'pluck', freq: 165 },
+  { label: 'Bell 196', voice: 'bell', freq: 196 },
+  { label: 'Sine 196', voice: 'sine', freq: 196 },
+  { label: 'Pluck 220', voice: 'pluck', freq: 220 },
+  { label: 'Sine 220', voice: 'sine', freq: 220 },
+  { label: 'Square 220', voice: 'square', freq: 220 },
+  { label: 'Saw 220', voice: 'sawtooth', freq: 220 },
+  { label: 'Triangle 220', voice: 'triangle', freq: 220 },
+  { label: 'Bell 220', voice: 'bell', freq: 220 },
+  { label: 'Chime 220', voice: 'bell', freq: 220 },
+  { label: 'Pluck 247', voice: 'pluck', freq: 247 },
+  { label: 'Saw 247', voice: 'sawtooth', freq: 247 },
+  { label: 'Bell 262', voice: 'bell', freq: 262 },
+  { label: 'Triangle 262', voice: 'triangle', freq: 262 },
+  { label: 'Bell 330', voice: 'bell', freq: 330 },
+  { label: 'Pluck 330', voice: 'pluck', freq: 330 },
+  { label: 'Saw 330', voice: 'sawtooth', freq: 330 },
+  { label: 'Sine 440', voice: 'sine', freq: 440 },
+  { label: 'Chime 523', voice: 'bell', freq: 523.25 },
+  { label: 'Sine 880', voice: 'sine', freq: 880 },
+  { label: 'Chime 1046', voice: 'bell', freq: 1046.5 },
+  { label: 'Sub 30', voice: 'sine', freq: 30 },
+  { label: 'Sub 32', voice: 'sine', freq: 32 },
+  { label: 'Sub 35', voice: 'sine', freq: 35 },
+  { label: 'Sub 40', voice: 'sine', freq: 40 },
+  { label: 'Triangle 40', voice: 'triangle', freq: 40 },
+  { label: 'Sub 45', voice: 'sine', freq: 45 },
+  { label: 'Sub 50', voice: 'sine', freq: 50 },
+  { label: 'Sub 60', voice: 'sine', freq: 60 },
+  { label: 'Square 64', voice: 'square', freq: 64 },
+  { label: 'Sub 70', voice: 'sine', freq: 70 },
+  { label: 'Sub 80', voice: 'sine', freq: 80 },
+  { label: 'Sub 90', voice: 'sine', freq: 90 },
+  { label: 'Sub 100', voice: 'sine', freq: 100 },
+  { label: 'Sub 110', voice: 'sine', freq: 110 },
+  { label: 'Sub 120', voice: 'sine', freq: 120 },
+  { label: 'Piano 261', voice: 'piano', freq: 261.63 },
+  { label: 'Piano 392', voice: 'piano', freq: 392 },
+  { label: 'EPiano 220', voice: 'epiano', freq: 220 },
+  { label: 'Organ 220', voice: 'organ', freq: 220 },
+  { label: 'Harp 330', voice: 'harp', freq: 330 },
+  { label: 'Marimba 440', voice: 'marimba', freq: 440 },
+  { label: 'Chip 660', voice: 'chip', freq: 660 },
+  { label: 'Pad 165', voice: 'pad', freq: 165 },
+  { label: 'Strings 220', voice: 'strings', freq: 220 },
+  { label: 'Glass 880', voice: 'glass', freq: 880 },
+  { label: 'Bass 82', voice: 'bass', freq: 82.41 },
+];
+SOUNDS.sort((a, b) => a.freq - b.freq);
+const defIdx = lbl => Math.max(0, SOUNDS.findIndex(s => s.label === lbl));
+sources.forEach((s, i) => {
+  s.soundIndex = defIdx(i % 2 ? 'Bell 330' : 'Pluck 220');
+  s.rate = i % 2 ? 0.39 : 0.26;
+});
+const ghosts = sources.map(() => []);
+
+function playTone(si, t, maxDur = 2) {
+  const snd = SOUNDS[sources[si].soundIndex];
+  const panner = sources[si].panner;
+  const freq = snd.freq;
+  sources[si].pulseAt = performance.now(); // triggers the visual pulse
+
+  // leave a ghost orb behind on every pulsation (kept count = increment ladder index + 1, scaled by zoom)
+  const garr = ghosts[si];
+  garr.push({ pos: [...sources[si].pos], color: sources[si].color, born: performance.now() });
+  while (garr.length > Math.round((stepIndex + 1) * zoomFactor())) garr.shift();
+
+  const g = actx.createGain();
+  g.connect(panner);
+
+  if (window.SoundEngine && SoundEngine.VOICES.includes(snd.voice)) {
+    SoundEngine.renderVoice(actx, g, snd.voice, freq, t, Math.max(0.1, Math.min(maxDur, 1.5)));
+    return;
+  }
+
+  if (snd.voice === 'bell') {
+    // glassy bell: detuned sine partials, decay shortened to fit the rate
+    const ring = Math.max(0.05, Math.min(1.1, maxDur));
+    [1, 2.01, 3.02].forEach((m, k) => {
+      const o = actx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = freq * m;
+      const og = actx.createGain();
+      og.gain.value = [0.22, 0.08, 0.03][k];
+      o.connect(og); og.connect(g);
+      o.start(t); o.stop(t + ring + 0.05);
+    });
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.3, t + Math.min(0.02, ring * 0.5));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+  } else if (snd.voice === 'pluck') {
+    // warm triangle pluck, decay shortened to fit the rate
+    const ring = Math.max(0.05, Math.min(0.3, maxDur));
+    const osc = actx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+    const f = actx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(2600, t);
+    f.frequency.exponentialRampToValueAtTime(500, t + ring);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.35, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+    osc.connect(f); f.connect(g);
+    osc.start(t);
+    osc.stop(t + ring + 0.05);
+  } else {
+    // raw waveform with a short envelope, shortened to fit the rate
+    const ring = Math.max(0.05, Math.min(0.4, maxDur));
+    const osc = actx.createOscillator();
+    osc.type = snd.voice;
+    osc.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + ring);
+    osc.connect(g);
+    osc.start(t);
+    osc.stop(t + ring + 0.05);
+  }
+}
+
+/* one lookahead scheduler for all orbiters: rate changes never restart the pulse */
+let schedTimer = null;
+function schedTick() {
+  const now = actx.currentTime;
+  const horizon = now + 0.12;
+  sources.forEach((s, si) => {
+    if (s.next == null) return;
+    const period = Math.max(MIN_RATE, s.rate);
+    if (s.next - now > period) s.next = now + period; // rate got smaller: apply it right away
+    if (s.next < now) s.next = now;
+    let scheduled = 0;
+    while (s.next < horizon && scheduled < 400) {
+      if (s.busyUntil && s.next < s.busyUntil) { s.next = s.busyUntil; continue; } // no layering: wait out the tail
+      const snd = SOUNDS[s.soundIndex];
+      const natural = snd.voice === 'bell' ? 1.1 : snd.voice === 'pluck' ? 0.3 : 0.4;
+      const dur = Math.min(natural, period); // shorten the tone so the rate always wins
+      playTone(si, s.next, dur);
+      s.busyUntil = s.next + dur;
+      s.next += period;
+      scheduled++;
+    }
+  });
+}
+
+const playBtn = document.getElementById('play');
+playBtn.addEventListener('click', () => {
+  ensureAudio();
+  actx.resume();
+  if (schedTimer) {
+    clearInterval(schedTimer);
+    schedTimer = null;
+    sources.forEach(s => { s.next = null; s.busyUntil = null; });
+    playBtn.textContent = '▶ Demo sound';
+    playBtn.classList.remove('on');
+  } else {
+    const now = actx.currentTime;
+    sources.forEach(s => { s.next = now + 0.02; });
+    schedTimer = setInterval(schedTick, 25);
+    playBtn.textContent = '⏸ Demo sound';
+    playBtn.classList.add('on');
+  }
+});
+
+/* controls for the selected orbiter */
+const soundSel = document.getElementById('sound');
+SOUNDS.forEach((snd, k) => {
+  const opt = document.createElement('option');
+  opt.value = k;
+  opt.textContent = snd.label;
+  soundSel.appendChild(opt);
+});
+
+const tabsEl = document.getElementById('tabs');
+function renderTabs() {
+  tabsEl.innerHTML = '';
+  sources.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.textContent = String(i + 1);
+    b.className = 'tab' + (i === active ? ' on' : '');
+    b.style.borderColor = s.color;
+    b.addEventListener('click', () => selectSource(i));
+    tabsEl.appendChild(b);
+  });
+  if (sources.length < MAX_SOURCES) {
+    const addBtn = document.createElement('button');
+    addBtn.textContent = '+';
+    addBtn.className = 'tab add';
+    addBtn.addEventListener('click', () => addSource());
+    tabsEl.appendChild(addBtn);
+  }
+}
+
+function selectSource(i) {
+  stopAutoStep();
+  active = clamp(i, 0, sources.length - 1);
+  const s = sources[active];
+  soundSel.value = s.soundIndex;
+  const rateEl = document.getElementById('rate');
+  rateEl.value = String(+s.rate.toFixed(8));
+  markRate(rateEl, s.rate);
+  const volEl = document.getElementById('vol');
+  volEl.value = s.vol;
+  markVol(volEl);
+  renderTabs();
+}
+
+function addSource(quiet) {
+  if (sources.length >= MAX_SOURCES) return;
+  const i = sources.length;
+  const s = mkSource(i, i * 2.1, 0.3 - (i % 3) * 0.25, 1.6);
+  s.soundIndex = i % SOUNDS.length;
+  s.rate = 0.26;
+  sources.push(s);
+  ghosts.push([]);
+  if (actx) createSourceNode(s);
+  if (fileSrc) fileSrc.connect(s.panner);
+  if (schedTimer) s.next = actx.currentTime;
+  if (!quiet) { selectSource(i); saveSettings(); }
+}
+
+soundSel.addEventListener('change', () => {
+  sources[active].soundIndex = +soundSel.value;
+  saveSettings();
+});
+
+/* rate input: one tone every N seconds */
+document.getElementById('rate').addEventListener('input', e => {
+  stopAutoStep();
+  const s = sources[active];
+  s.rate = clamp(+(+e.target.value).toFixed(8) || MIN_RATE, MIN_RATE, 10);
+  markRate(e.target, s.rate);
+  saveSettings();
+});
+
+/* volume input */
+document.getElementById('vol').addEventListener('input', e => {
+  stopAutoStep();
+  const s = sources[active];
+  s.vol = clamp(+e.target.value, 0, 2);
+  markVol(e.target);
+  if (s.gain) s.gain.gain.setTargetAtTime(s.vol, actx.currentTime, 0.05);
+  saveSettings();
+});
+
+/* percentage nudge for all rates: + -> rate + rate*n%, - -> rate - rate*n% */
+function nudgeRates(dir) {
+  const n = clamp(+document.getElementById('pct').value || 100, 0.01, 10000) / 100;
+  sources.forEach(s => { s.rate = clamp(+(s.rate * (1 + dir * n)).toFixed(8), MIN_RATE, 10); });
+  const rateEl = document.getElementById('rate');
+  rateEl.value = String(+sources[active].rate.toFixed(8));
+  markRate(rateEl, sources[active].rate);
+  saveSettings();
+}
+document.getElementById('pctAdd').addEventListener('click', e => {
+  nudgeRates(1);
+  e.currentTarget.blur();
+});
+document.getElementById('pctSub').addEventListener('click', e => {
+  nudgeRates(-1);
+  e.currentTarget.blur();
+});
+
+/* when editing ends, echo the clamped value back into the field */
+document.getElementById('rate').addEventListener('change', e => {
+  const v = sources[active].rate;
+  e.target.value = String(+v.toFixed(8));
+  markRate(e.target, v);
+});
+document.getElementById('vol').addEventListener('change', e => {
+  const v = sources[active].vol;
+  e.target.value = String(+v.toFixed(8));
+  markVol(e.target);
+});
+
+/* Hz field: same value as rate, expressed as frequency */
+document.getElementById('hz').addEventListener('input', e => {
+  stopAutoStep();
+  const s = sources[active];
+  const hz = clamp(+e.target.value || 0.1, 0.1, 2500);
+  s.rate = clamp(1 / hz, MIN_RATE, 10);
+  const rateEl = document.getElementById('rate');
+  rateEl.value = String(+s.rate.toFixed(8));
+  markRate(rateEl, s.rate);
+  saveSettings();
+});
+
+/* apply the chosen sound to every orb */
+document.getElementById('sameSound').addEventListener('click', () => {
+  const v = +soundSel.value;
+  sources.forEach(s => { s.soundIndex = v; });
+  saveSettings();
+});
+
+/* song mode: play a song JSON on the orbs */
+let songData = null, songTimer = null, songStart = 0, songIdx = 0;
+document.getElementById('songFile').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const parsed = JSON.parse(await f.text());
+    songData = SoundEngine.flattenSong(parsed, sources.length);
+    toast(`${songData.name}: ${songData.events.length} notes · ${songData.duration.toFixed(1)}s`);
+  } catch (err) {
+    toast('bad song file', true);
+  }
+});
+document.getElementById('songPlay').addEventListener('click', e => {
+  const btn = e.currentTarget;
+  if (songTimer) {
+    clearInterval(songTimer);
+    songTimer = null;
+    btn.textContent = '▶ Song';
+    return;
+  }
+  if (!songData) return;
+  ensureAudio();
+  actx.resume();
+  songStart = actx.currentTime + 0.1;
+  songIdx = 0;
+  songTimer = setInterval(songTick, 30);
+  btn.textContent = '⏸ Song';
+});
+function songTick() {
+  const now = actx.currentTime;
+  const horizon = now + 0.15;
+  while (songIdx < songData.events.length && songStart + songData.events[songIdx].t < horizon) {
+    const ev = songData.events[songIdx++];
+    const si = ev.orb % sources.length;
+    const panner = sources[si].panner;
+    if (!panner) continue;
+    const when = songStart + ev.t;
+    const g = actx.createGain();
+    g.connect(panner);
+    SoundEngine.renderVoice(actx, g, ev.voice, SoundEngine.midiToFreq(ev.midi), when, ev.dur);
+    sources[si].pulseAt = performance.now() + (when - now) * 1000;
+  }
+  if (songIdx >= songData.events.length && now > songStart + songData.duration + 1) {
+    clearInterval(songTimer);
+    songTimer = null;
+    document.getElementById('songPlay').textContent = '▶ Song';
+  }
+}
+
+/* zoom-driven effects: reverb / boost / delay follow the camera zoom */
+[['fxReverb', 'reverb'], ['fxDelay', 'delay']].forEach(([id, key]) => {
+  document.getElementById(id).addEventListener('change', e => {
+    fx[key] = e.target.checked;
+    applyZoomFX();
+    saveSettings();
+  });
+});
+
+/* load any audio file */
+document.getElementById('file').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  ensureAudio();
+  actx.resume();
+  if (fileSrc) { try { fileSrc.stop(); } catch (err) {} fileSrc = null; }
+  try {
+    const buf = await actx.decodeAudioData(await f.arrayBuffer());
+    fileSrc = actx.createBufferSource();
+    fileSrc.buffer = buf;
+    fileSrc.loop = true;
+    sources.forEach(s => fileSrc.connect(s.panner));
+    fileSrc.start();
+  } catch (err) {
+    console.warn('could not decode audio file', err);
+  }
+});
+
+/* ---------- mouse: drag = 3D direction, wheel = distance ---------- */
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', e => {
+  dragging = true;
+  lastX = e.clientX; lastY = e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+  canvas.classList.add('dragging');
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  if (e.shiftKey) {
+    // rotate the POV like the arrow keys (analog, by drag distance)
+    head.yaw += dx * 0.01;
+    head.pitch = clamp(head.pitch - dy * 0.01, -1.2, 1.2);
+    return;
+  }
+  const s = sources[active];
+  const sp = posSph(s.pos);
+  sp.az += dx * 0.008;
+  sp.el = clamp(sp.el - dy * 0.008, -1.35, 1.35);
+  s.pos = sphToPos(sp.az, sp.el, sp.r);
+});
+const endDrag = e => {
+  dragging = false;
+  canvas.classList.remove('dragging');
+  if (e.pointerId !== undefined && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+};
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.shiftKey) {
+    // zoom the camera in/out on you
+    camDist = clamp(camDist * Math.exp(e.deltaY * 0.0012), 0.5, 50);
+    applyZoomFX();
+    saveSettings();
+  } else {
+    // move the selected sound closer/farther, and keep its orbit at that radius
+    const s = sources[active];
+    const sp = posSph(s.pos);
+    sp.r = clamp(sp.r * Math.exp(e.deltaY * 0.0012), 0.02, 4.5);
+    s.pos = sphToPos(sp.az, sp.el, sp.r);
+    s.orbR = sp.r;
+    saveSettings();
+  }
+}, { passive: false });
+
+/* ---------- keyboard ---------- */
+const keys = new Set();
+let ghostDecay = 100; // ghost trail lifetime multiplier (G + = / - adjusts)
+let motionSpeed = 1; // orbit/motion time scale (S + = / - adjusts)
+let toastTimer = null;
+function toast(msg, limit) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.toggle('limit', !!limit);
+  el.style.opacity = 1;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.opacity = 0; }, 1300);
+}
+const hold = { code: null, since: 0, timer: null };
+function stopAutoStep() {
+  if (hold.timer) clearInterval(hold.timer);
+  hold.timer = null;
+  hold.code = null;
+  hold.since = 0;
+}
+function stepNumberField(field, dir) {
+  const s = sources[active];
+  if (field.id === 'rate') {
+    s.rate = clamp(+(s.rate + dir * rateStep).toFixed(8), MIN_RATE, 10);
+    field.value = String(+s.rate.toFixed(8));
+    markRate(field, s.rate);
+  } else if (field.id === 'vol') {
+    s.vol = clamp(+(s.vol + dir * rateStep).toFixed(8), 0, 2);
+    field.value = String(+s.vol.toFixed(8));
+    markVol(field);
+    if (s.gain) s.gain.gain.setTargetAtTime(s.vol, actx.currentTime, 0.05);
+  }
+  saveSettings();
+}
+
+function markVol(el) {
+  const v = +el.value;
+  el.style.color = (v <= 0 || v >= 2) ? '#ff6b6b' : '';
+}
+function markRate(el, v) {
+  el.style.color = (v >= 10 || v <= MIN_RATE) ? '#ff6b6b' : '';
+  const hzEl = document.getElementById('hz');
+  if (hzEl && document.activeElement !== hzEl) hzEl.value = String(+(1 / v).toFixed(4));
+}
+const STEP_LADDER = [10, 1, 0.1, 0.01, 0.001, 0.0001, 0.00001, 0.000001, 0.0000001, 0.00000001];
+let stepIndex = 3;
+let rateStep = STEP_LADDER[stepIndex];
+window.addEventListener('keydown', e => {
+  // Shift + / - : set the increment used by the rate fields (0.01 <-> 1e-8 <-> 10)
+  if (e.shiftKey && ['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract'].includes(e.code)) {
+    e.preventDefault();
+    const up = e.code === 'Equal' || e.code === 'NumpadAdd';
+    stepIndex = clamp(stepIndex + (up ? -1 : 1), 0, STEP_LADDER.length - 1);
+    rateStep = STEP_LADDER[stepIndex];
+    document.getElementById('stepv').textContent = 'step ±' + String(rateStep);
+    saveSettings();
+    return;
+  }
+  // plain +/- : percentage nudge all rates (skipped while typing in a field)
+  if (!e.shiftKey && /^(?:Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code)) {
+    const t = e.target;
+    const inField = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
+    if (!inField) {
+      e.preventDefault();
+      const up = e.code === 'Equal' || e.code === 'NumpadAdd';
+      if (keys.has('KeyG')) {
+        // G held: adjust the ghost decay multiplier by decades
+        ghostDecay = clamp(ghostDecay * (up ? 10 : 0.1), 0.01, 1000000);
+        const atMax = ghostDecay >= 1000000, atMin = ghostDecay <= 0.01;
+        toast(`ghost decay ×${ghostDecay}${atMax ? ' (max)' : atMin ? ' (min)' : ''}`, atMax || atMin);
+        return;
+      }
+      if (keys.has('KeyS')) {
+        // S held: adjust how fast the orbiters move around, by decades
+        motionSpeed = clamp(motionSpeed * (up ? 10 : 0.1), 0.0001, 10000);
+        const atMax = motionSpeed >= 10000, atMin = motionSpeed <= 0.0001;
+        toast(`motion speed ×${motionSpeed}${atMax ? ' (max)' : atMin ? ' (min)' : ''}`, atMax || atMin);
+        return;
+      }
+      nudgeRates(up ? 1 : -1);
+      return;
+    }
+  }
+  // arrows in any number field add exactly one increment (no grid snapping)
+  const field = e.target;
+  if (field && field.tagName === 'INPUT' && field.type === 'number' && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) {
+    e.preventDefault();
+    const dir = e.code === 'ArrowUp' ? 1 : -1;
+    if (!e.repeat) {
+      stopAutoStep();
+      hold.code = e.code;
+      hold.since = performance.now();
+      stepNumberField(field, dir);
+    } else if (!hold.timer) {
+      stepNumberField(field, dir);
+      // held for 3s: latch and keep stepping until the value is edited or the field is left
+      if (performance.now() - hold.since > 3000) {
+        hold.timer = setInterval(() => {
+          if (document.activeElement !== field) return stopAutoStep();
+          stepNumberField(field, dir);
+        }, 50);
+      }
+    }
+    return;
+  }
+  const el = e.target;
+  const tag = el && el.tagName;
+  if (tag === 'INPUT' && el.type === 'text') return; // typing a name: never shortcuts
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+    // keep editing keys (and modifiers) in the field, anything else defocuses and acts as a shortcut
+    const editKeys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Tab', 'Enter', 'Backspace', 'Delete', 'Home', 'End', 'Escape', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight', 'AltLeft', 'AltRight', 'MetaLeft', 'MetaRight', 'CapsLock'];
+    const isValueChar = /^[0-9]$/.test(e.key) || ['e', 'E', '.', '-', '+'].includes(e.key);
+    if (editKeys.includes(e.code) || isValueChar || e.shiftKey) return;
+    el.blur();
+  }
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.code === 'Tab') {
+    if (el && el.tagName === 'BUTTON') return; // native focus move between buttons
+    e.preventDefault();
+    const n = sources.length;
+    selectSource((active + (e.shiftKey ? -1 : 1) + n) % n);
+    return;
+  }
+  // Shift + number: jump straight to that orbiter
+  const digitMatch = /^(?:Digit|Numpad)([1-8])$/.exec(e.code);
+  if (e.shiftKey && digitMatch) {
+    const idx = +digitMatch[1] - 1;
+    if (idx < sources.length) selectSource(idx);
+    return;
+  }
+  if (e.code === 'KeyR') {
+    head.pos = [0, 0, 0];
+    head.yaw = 0;
+    head.pitch = 0;
+    return;
+  }
+  keys.add(e.code);
+});
+window.addEventListener('keyup', e => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+function applyKeys(dt) {
+  // sound: A/D = X, W/S = Y, Q/E = Z on the selected orbiter
+  const s = sources[active];
+  const spd = 2.2 * dt;
+  if (keys.has('KeyA')) s.pos[0] -= spd;
+  if (keys.has('KeyD')) s.pos[0] += spd;
+  if (keys.has('KeyS')) s.pos[1] -= spd;
+  if (keys.has('KeyW')) s.pos[1] += spd;
+  if (keys.has('KeyQ')) s.pos[2] -= spd;
+  if (keys.has('KeyE')) s.pos[2] += spd;
+  clampSource(s);
+
+  // head rotate: arrows
+  if (keys.has('ArrowLeft')) head.yaw -= 1.8 * dt;
+  if (keys.has('ArrowRight')) head.yaw += 1.8 * dt;
+  if (keys.has('ArrowUp')) head.pitch = Math.min(1.2, head.pitch + 1.4 * dt);
+  if (keys.has('ArrowDown')) head.pitch = Math.max(-1.2, head.pitch - 1.4 * dt);
+
+  // head move: IJKL relative to where you look, U/O down/up
+  const ls = 1.6 * dt;
+  const { f, r } = listenerBasis();
+  if (keys.has('KeyI')) head.pos = add(head.pos, mul(f, ls));
+  if (keys.has('KeyK')) head.pos = sub(head.pos, mul(f, ls));
+  if (keys.has('KeyL')) head.pos = add(head.pos, mul(r, ls));
+  if (keys.has('KeyJ')) head.pos = sub(head.pos, mul(r, ls));
+  if (keys.has('KeyU')) head.pos[1] -= ls;
+  if (keys.has('KeyO')) head.pos[1] += ls;
+  head.pos[0] = clamp(head.pos[0], -400, 400);
+  head.pos[1] = clamp(head.pos[1], -1.2, 2.5);
+  head.pos[2] = clamp(head.pos[2], -50, 50);
+}
+
+/* ---------- orbit + boids + noise (independent modes) ---------- */
+let orbitOn = true, boidsOn = false, noiseOn = false;
+const orbitBtn = document.getElementById('orbit');
+const boidsBtn = document.getElementById('boids');
+const noiseBtn = document.getElementById('noise');
+orbitBtn.addEventListener('click', () => { orbitOn = !orbitOn; orbitBtn.classList.toggle('on', orbitOn); saveSettings(); });
+boidsBtn.addEventListener('click', () => { boidsOn = !boidsOn; boidsBtn.classList.toggle('on', boidsOn); saveSettings(); });
+noiseBtn.addEventListener('click', () => { noiseOn = !noiseOn; noiseBtn.classList.toggle('on', noiseOn); saveSettings(); });
+
+/* smooth pseudo-noise (hash-based value noise) */
+function hash1(n) {
+  const x = Math.sin(n * 127.1) * 43758.5453;
+  return x - Math.floor(x);
+}
+function noise1(x) {
+  const i = Math.floor(x), f = x - i;
+  const u = f * f * (3 - 2 * f);
+  return (hash1(i) * (1 - u) + hash1(i + 1) * u) * 2 - 1;
+}
+
+function stepPhysics(dt, t) {
+  const n = sources.length;
+  const ts = t * motionSpeed; // motion time scale
+  for (let i = 0; i < n; i++) {
+    const s = sources[i];
+
+    if (orbitOn) {
+      // all orbit a wandering shell around the scene center
+      const target = add(zoneCenter, [
+        s.orbR * Math.sin(ts * 0.0004 + i * 2 * Math.PI / n),
+        s.orbH * Math.sin(ts * 0.00027 + i * 1.7),
+        s.orbR * Math.cos(ts * 0.0004 + i * 2 * Math.PI / n),
+      ]);
+      s.vel = add(s.vel, mul(sub(target, s.pos), 2.2 * dt));
+
+      // swirl around the centroid of the others (2nd circles the 1st when n = 2)
+      if (n > 1) {
+        let c = [0, 0, 0];
+        for (let j = 0; j < n; j++) if (j !== i) c = add(c, sources[j].pos);
+        c = mul(c, 1 / (n - 1));
+        const rel = sub(s.pos, c);
+        const d = Math.max(0.001, len(rel));
+        s.vel = add(s.vel, mul(norm(cross([0, 1, 0], rel)), 1.8 * motionSpeed * dt)); // swirl
+        s.vel = add(s.vel, mul(rel, (1.1 - d) * 1.2 * dt / d));                        // hold orbit radius
+      }
+    }
+
+    if (boidsOn) {
+      // boids rules with every other orbiter
+      for (let j = 0; j < n; j++) {
+        if (j === i) continue;
+        const o = sources[j];
+        const dv = sub(o.pos, s.pos);
+        const dist = Math.max(0.001, len(dv));
+        const dir = mul(dv, 1 / dist);
+        const w = 1 / (n - 1);
+        if (dist < 0.9) s.vel = add(s.vel, mul(dir, -(0.9 - dist) * 6 * dt * w));             // separation
+        if (dist > 1.3) s.vel = add(s.vel, mul(dir, Math.min(dist - 1.3, 1) * 1.5 * dt * w)); // cohesion
+        s.vel = add(s.vel, mul(sub(o.vel, s.vel), 0.5 * dt * w));                             // alignment
+      }
+
+      // react to YOU: avoid when close, drift back when far
+      const toYou = sub(head.pos, s.pos);
+      const yd = Math.max(0.001, len(toYou));
+      const ydir = mul(toYou, 1 / yd);
+      if (yd < 1.0) s.vel = add(s.vel, mul(ydir, -(1.0 - yd) * 5 * dt));
+      else if (yd > 2.6) s.vel = add(s.vel, mul(ydir, Math.min(yd - 2.6, 1) * 0.8 * dt));
+
+      // a bit of chaos
+      s.vel = add(s.vel, mul([
+        noise1(t * 0.0016 + i * 5.1),
+        noise1(t * 0.0018 + i * 9.3 + 4),
+        noise1(t * 0.0014 + i * 13.7 + 8),
+      ], 0.9 * dt));
+    }
+
+    if (noiseOn) {
+      // chaotic wandering target driven by value noise
+      const ns = 0.0006;
+      const target = [
+        noise1(ts * ns + i * 7.3) * 2.4,
+        noise1(ts * ns * 0.8 + i * 13.1 + 5.2) * 1.2 + 0.2,
+        noise1(ts * ns * 1.1 + i * 3.7 + 9.4) * 2.4,
+      ];
+      s.vel = add(s.vel, mul(sub(target, s.pos), 2.4 * dt));
+    }
+
+    // damping + speed cap + integrate
+    s.vel = mul(s.vel, Math.max(0, 1 - 1.2 * dt));
+    const sp = len(s.vel);
+    if (sp > 3) s.vel = mul(s.vel, 3 / sp);
+    s.pos = add(s.pos, mul(s.vel, dt));
+    clampSource(s);
+  }
+}
+
+/* ---------- drawing ---------- */
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function ringPath(r, y, segs = 72) {
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const q = project([Math.cos(a) * r, y, Math.sin(a) * r]);
+    if (!q) { started = false; continue; }
+    if (!started) { ctx.moveTo(q[0], q[1]); started = true; }
+    else ctx.lineTo(q[0], q[1]);
+  }
+  ctx.stroke();
+}
+
+function ringPathAt(center, r, y, segs = 72) {
+  ctx.beginPath();
+  let started = false;
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const q = project([center[0] + Math.cos(a) * r, y, center[2] + Math.sin(a) * r]);
+    if (!q) { started = false; continue; }
+    if (!started) { ctx.moveTo(q[0], q[1]); started = true; }
+    else ctx.lineTo(q[0], q[1]);
+  }
+  ctx.stroke();
+}
+
+function axisLine(a, b, color) {
+  const q1 = project(a), q2 = project(b);
+  if (!q1 || !q2) return;
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(q1[0], q1[1]);
+  ctx.lineTo(q2[0], q2[1]);
+  ctx.stroke();
+}
+
+function draw(t) {
+  // background
+  const bg = ctx.createRadialGradient(W / 2, H * 0.45, 40, W / 2, H * 0.45, Math.max(W, H) * 0.75);
+  bg.addColorStop(0, '#171325');
+  bg.addColorStop(1, '#08080d');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // floor grid
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(120,110,200,0.16)';
+  for (let r = 1; r <= 4; r++) ringPath(r, floorY);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const p1 = project([Math.cos(a) * 4, floorY, Math.sin(a) * 4]);
+    const p2 = project([0, floorY, 0]);
+    if (p1 && p2) {
+      ctx.beginPath();
+      ctx.moveTo(p1[0], p1[1]);
+      ctx.lineTo(p2[0], p2[1]);
+      ctx.stroke();
+    }
+  }
+
+  // axes
+  axisLine([-3.5, 0, 0], [3.5, 0, 0], 'rgba(255,90,90,0.55)');
+  axisLine([0, floorY, 0], [0, 3.5, 0], 'rgba(90,220,120,0.55)');
+  axisLine([0, 0, -3.5], [0, 0, 3.5], 'rgba(90,140,255,0.55)');
+
+  // zone spheres on the map
+  zones.forEach((zn, i) => {
+    const cur = i === zoneIndex;
+    ctx.strokeStyle = cur ? 'rgba(190,150,255,0.6)' : 'rgba(120,110,200,0.22)';
+    ctx.lineWidth = cur ? 1.5 : 1;
+    ctx.setLineDash(cur ? [] : [5, 6]);
+    ringPathAt(zn.center, ZONE_R, floorY);
+    ctx.setLineDash([]);
+  });
+
+  const { f, r: rightVec } = listenerBasis();
+  const hq = project(head.pos);
+
+  // pair link between the two orbiters
+  const q1 = project(sources[0].pos);
+  const q2 = project(sources[1].pos);
+  if (q1 && q2) {
+    ctx.setLineDash([2, 5]);
+    ctx.strokeStyle = 'rgba(180,170,255,0.25)';
+    ctx.beginPath();
+    ctx.moveTo(q1[0], q1[1]);
+    ctx.lineTo(q2[0], q2[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // shadows on the floor
+  sources.forEach(s => {
+    const shq = project([s.pos[0], floorY, s.pos[2]]);
+    if (!shq) return;
+    ctx.fillStyle = rgba(s.color, 0.15);
+    ctx.beginPath();
+    ctx.ellipse(shq[0], shq[1], 12, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  // ghost trail: orb k sized by the k-th increment-ladder value (newest = 10, oldest = current incr)
+  const GHOST_LIFE = 900 * zoomFactor() * ghostDecay; // trail lasts longer when zoomed out or G-decay increased
+  ghosts.forEach(arr => {
+    while (arr.length && t - arr[0].born > GHOST_LIFE) arr.shift();
+    const n = arr.length;
+    for (let gi = 0; gi < n; gi++) {
+      const gh = arr[gi];
+      const k = n - 1 - gi; // 0 = newest
+      const gq = project(gh.pos);
+      if (!gq) continue;
+      const age = Math.max(0, t - gh.born);
+      const a = 1 - age / GHOST_LIFE;
+      const v = STEP_LADDER[k] ?? 1e-8;
+      const rad = 2 + 6 * clamp((Math.log10(v) + 8) / 9, 0, 1);
+      ctx.fillStyle = rgba(gh.color, a * 0.4);
+      ctx.beginPath();
+      ctx.arc(gq[0], gq[1], rad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  });
+
+  // dashed lines head -> each source
+  sources.forEach(s => {
+    const sq = project(s.pos);
+    if (!hq || !sq) return;
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = rgba(s.color, 0.3);
+    ctx.beginPath();
+    ctx.moveTo(hq[0], hq[1]);
+    ctx.lineTo(sq[0], sq[1]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  });
+
+  // listener head (circle + ears + gaze arrow)
+  if (hq) {
+    const gaze = project([head.pos[0] + f[0] * 0.9, head.pos[1] + f[1] * 0.9, head.pos[2] + f[2] * 0.9]);
+    const earL = project(sub(head.pos, mul(rightVec, 0.22)));
+    const earR = project(add(head.pos, mul(rightVec, 0.22)));
+    if (gaze) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.beginPath();
+      ctx.moveTo(hq[0], hq[1]);
+      ctx.lineTo(gaze[0], gaze[1]);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.beginPath();
+      ctx.arc(gaze[0], gaze[1], 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(hq[0], hq[1], 10, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    if (earL) { ctx.beginPath(); ctx.arc(earL[0], earL[1], 2.5, 0, Math.PI * 2); ctx.fill(); }
+    if (earR) { ctx.beginPath(); ctx.arc(earR[0], earR[1], 2.5, 0, Math.PI * 2); ctx.fill(); }
+  }
+
+  // source orbs
+  sources.forEach((s, i) => {
+    const sq = project(s.pos);
+    if (!sq) return;
+    // pulse spikes on every sound and decays over ~300ms
+    const k = Math.min(1, Math.max(0, 1 - (t - s.pulseAt) / 300));
+    const glowR = (8 + k * 14) * 3;
+    const g = ctx.createRadialGradient(sq[0], sq[1], 0, sq[0], sq[1], glowR);
+    g.addColorStop(0, rgba(s.color, 0.5 + 0.5 * k));
+    g.addColorStop(0.3, rgba(s.color, 0.25 + 0.25 * k));
+    g.addColorStop(1, rgba(s.color, 0));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(sq[0], sq[1], glowR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f2ecff';
+    ctx.beginPath();
+    ctx.arc(sq[0], sq[1], 4.5 + k * 4, 0, Math.PI * 2);
+    ctx.fill();
+    if (i === active) {
+      ctx.strokeStyle = rgba(s.color, 0.9);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(sq[0], sq[1], 9, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  });
+
+  // HUD text
+  coordEl.innerHTML = sources.map((s, i) =>
+    `<span style="color:${s.color};opacity:${i === active ? 1 : 0.55}">${i === active ? '▸' : '&nbsp;'} ${s.label} X ${s.pos[0].toFixed(2)} · Y ${s.pos[1].toFixed(2)} · Z ${s.pos[2].toFixed(2)}</span>`
+  ).join('<br>');
+  const yawDeg = ((head.yaw * 180 / Math.PI) % 360).toFixed(0);
+  const pitchDeg = (head.pitch * 180 / Math.PI).toFixed(0);
+  headCoordEl.textContent = `you: X ${head.pos[0].toFixed(2)} · Y ${head.pos[1].toFixed(2)} · Z ${head.pos[2].toFixed(2)} · yaw ${yawDeg}° · pitch ${pitchDeg}°`;
+}
+
+/* ---------- settings snapshot / apply ---------- */
+const STORE_KEY = 'spatial-sound-playground';
+const PRESET_KEY = 'spatial-sound-playground-presets';
+
+function snapshot() {
+  return {
+    stepIndex,
+    orbs: sources.map(s => ({ soundIndex: s.soundIndex, rate: s.rate, vol: s.vol, orbR: s.orbR, orbH: s.orbH })),
+    active,
+    orbit: orbitOn,
+    boids: boidsOn,
+    noise: noiseOn,
+    fx: { ...fx },
+    camDist,
+  };
+}
+
+function saveSettings() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(snapshot())); } catch (e) {}
+}
+
+function applySettings(data) {
+  if (!data) return;
+  if (typeof data.stepIndex === 'number') {
+    stepIndex = clamp(data.stepIndex | 0, 0, STEP_LADDER.length - 1);
+    rateStep = STEP_LADDER[stepIndex];
+    document.getElementById('stepv').textContent = 'step ±' + String(rateStep);
+  }
+  if (Array.isArray(data.orbs) && data.orbs.length) {
+    data.orbs.slice(0, MAX_SOURCES).forEach((o, i) => {
+      if (i >= sources.length) addSource(true);
+      const s = sources[i];
+      if (typeof o.soundIndex === 'number') s.soundIndex = clamp(o.soundIndex | 0, 0, SOUNDS.length - 1);
+      if (typeof o.rate === 'number') s.rate = clamp(o.rate, MIN_RATE, 10);
+      if (typeof o.orbR === 'number') s.orbR = clamp(o.orbR, 0.02, 4.5);
+      if (typeof o.orbH === 'number') s.orbH = clamp(o.orbH, 0, 3);
+      if (typeof o.vol === 'number') {
+        s.vol = clamp(o.vol, 0, 2);
+        if (s.gain) s.gain.gain.setTargetAtTime(s.vol, actx.currentTime, 0.05);
+      }
+    });
+    while (sources.length > data.orbs.length) {
+      const s = sources.pop();
+      if (s.panner) { try { s.panner.disconnect(); } catch (e) {} }
+      if (s.gain) { try { s.gain.disconnect(); } catch (e) {} }
+      ghosts.pop();
+    }
+  }
+  if (typeof data.orbit === 'boolean') { orbitOn = data.orbit; orbitBtn.classList.toggle('on', orbitOn); }
+  if (typeof data.boids === 'boolean') { boidsOn = data.boids; boidsBtn.classList.toggle('on', boidsOn); }
+  if (typeof data.noise === 'boolean') { noiseOn = data.noise; noiseBtn.classList.toggle('on', noiseOn); }
+  if (data.fx) Object.assign(fx, data.fx);
+  document.getElementById('fxReverb').checked = !!fx.reverb;
+  document.getElementById('fxDelay').checked = !!fx.delay;
+  if (typeof data.camDist === 'number') camDist = clamp(data.camDist, 0.5, 50);
+  selectSource(typeof data.active === 'number' ? clamp(data.active | 0, 0, sources.length - 1) : 0);
+}
+
+function loadSettings() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) {}
+  if (data) applySettings(data);
+  else selectSource(0);
+}
+
+/* ---------- presets + zones ---------- */
+let presets = [];
+try { presets = JSON.parse(localStorage.getItem(PRESET_KEY) || '[]') || []; } catch (e) {}
+
+const presetSel = document.getElementById('presetSel');
+const presetNameEl = document.getElementById('presetName');
+
+function renderPresets() {
+  presetSel.innerHTML = '';
+  presets.forEach((p, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = p.name;
+    presetSel.appendChild(opt);
+  });
+}
+
+function storePresets() {
+  try { localStorage.setItem(PRESET_KEY, JSON.stringify(presets)); } catch (e) {}
+}
+
+document.getElementById('presetSave').addEventListener('click', () => {
+  const name = presetNameEl.value.trim() || ('preset ' + (presets.length + 1));
+  presets.push({ name, data: snapshot() });
+  storePresets();
+  renderPresets();
+  presetSel.value = presets.length - 1;
+  presetNameEl.value = '';
+});
+
+document.getElementById('presetAdd').addEventListener('click', () => {
+  const p = presets[+presetSel.value];
+  if (!p) return;
+  zones.push({ name: p.name, center: [zones.length * 12, 0, 0], data: p.data });
+});
+
+document.getElementById('presetClear').addEventListener('click', () => {
+  zones.length = 1;
+  zones[0].center = [0, 0, 0];
+  zones[0].data = snapshot();
+  zoneIndex = 0;
+  zoneCenter = [0, 0, 0];
+});
+
+function enterZone(i) {
+  zones[zoneIndex].data = snapshot(); // remember what you had in the old sphere
+  zoneIndex = i;
+  const delta = sub(zones[i].center, zoneCenter);
+  zoneCenter = [...zones[i].center];
+  sources.forEach(s => {
+    s.pos = add(s.pos, delta);
+    s.vel = [0, 0, 0];
+    s.busyUntil = null;
+  });
+  applySettings(zones[i].data);
+}
+
+function updateZones() {
+  for (let i = 0; i < zones.length; i++) {
+    if (i === zoneIndex) continue;
+    if (len(sub(head.pos, zones[i].center)) < ZONE_R) { enterZone(i); return; }
+  }
+}
+
+loadSettings();
+zones.push({ name: 'home', center: [0, 0, 0], data: snapshot() });
+if (!presets.length) {
+  presets.push({ name: 'preset 1', data: snapshot() });
+  storePresets();
+}
+renderPresets();
+
+/* ---------- main loop ---------- */
+let lastT = 0;
+function frame(t) {
+  const dt = Math.min(0.05, lastT ? (t - lastT) / 1000 : 0);
+  lastT = t;
+  if (orbitOn || boidsOn || noiseOn) stepPhysics(dt, t);
+  updateZones();
+  applyKeys(dt);
+  updateCamera();
+  updatePanners(false);
+  updateListener(false);
+  draw(t);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
